@@ -49,7 +49,7 @@ namespace KellerDarts
                 try
                 {
                     DartsDataStore store = new DartsDataStore(dataDir);
-                    DartsTcpHttpServer server = new DartsTcpHttpServer(webappDir, store, port);
+                    DartsTcpHttpServer server = new DartsTcpHttpServer(webappDir, store, IPAddress.Loopback, null, port);
                     server.Start();
                     Console.WriteLine("READY:" + server.ActualPort);
                     Console.Out.Flush();
@@ -85,6 +85,8 @@ namespace KellerDarts
     {
         public string Name;
         public string Address;
+        public IPAddress IpAddress;
+        public IPAddress SubnetMask;
         public int Priority;
 
         public override string ToString()
@@ -95,6 +97,63 @@ namespace KellerDarts
 
     public static class NetworkHelper
     {
+        public static bool IsPrivateIpv4(IPAddress addr)
+        {
+            if (addr == null || addr.AddressFamily != AddressFamily.InterNetwork)
+            {
+                return false;
+            }
+            byte[] b = addr.GetAddressBytes();
+            if (b[0] == 10)
+            {
+                return true;
+            }
+            if (b[0] == 172 && b[1] >= 16 && b[1] <= 31)
+            {
+                return true;
+            }
+            if (b[0] == 192 && b[1] == 168)
+            {
+                return true;
+            }
+            return false;
+        }
+
+        private static uint Ipv4ToUInt32(IPAddress addr)
+        {
+            byte[] b = addr.GetAddressBytes();
+            return ((uint)b[0] << 24) | ((uint)b[1] << 16) | ((uint)b[2] << 8) | (uint)b[3];
+        }
+
+        public static bool IsClientAllowed(IPAddress clientAddr, IPAddress bindAddr, IPAddress subnetMask)
+        {
+            if (clientAddr == null || bindAddr == null)
+            {
+                return false;
+            }
+            if (IPAddress.IsLoopback(clientAddr))
+            {
+                return true;
+            }
+            if (IPAddress.IsLoopback(bindAddr))
+            {
+                return false;
+            }
+            if (clientAddr.AddressFamily != AddressFamily.InterNetwork || bindAddr.AddressFamily != AddressFamily.InterNetwork)
+            {
+                return false;
+            }
+            if (!IsPrivateIpv4(clientAddr) || !IsPrivateIpv4(bindAddr))
+            {
+                return false;
+            }
+            IPAddress effectiveMask = (subnetMask != null && subnetMask.AddressFamily == AddressFamily.InterNetwork && !subnetMask.Equals(IPAddress.Any))
+                ? subnetMask
+                : IPAddress.Parse("255.255.255.0");
+            uint mask = Ipv4ToUInt32(effectiveMask);
+            return (Ipv4ToUInt32(clientAddr) & mask) == (Ipv4ToUInt32(bindAddr) & mask);
+        }
+
         public static List<LanAddress> GetLanAddresses()
         {
             List<LanAddress> list = new List<LanAddress>();
@@ -109,7 +168,8 @@ namespace KellerDarts
                         continue;
                     }
                     if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback ||
-                        ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel)
+                        ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel ||
+                        ni.NetworkInterfaceType == NetworkInterfaceType.Ppp)
                     {
                         continue;
                     }
@@ -117,7 +177,15 @@ namespace KellerDarts
                     string lowerDesc = (ni.Description ?? "").ToLowerInvariant();
                     if (lowerDesc.Contains("virtual") || lowerDesc.Contains("vmware") ||
                         lowerDesc.Contains("virtualbox") || lowerDesc.Contains("hyper-v") ||
-                        lowerName.Contains("vethernet"))
+                        lowerName.Contains("vethernet") ||
+                        lowerDesc.Contains("wireguard") || lowerName.Contains("wireguard") ||
+                        lowerDesc.Contains("tailscale") || lowerName.Contains("tailscale") ||
+                        lowerDesc.Contains("vpn") || lowerName.Contains("vpn") ||
+                        lowerDesc.Contains("zerotier") || lowerName.Contains("zerotier") ||
+                        lowerDesc.Contains("hamachi") || lowerName.Contains("hamachi") ||
+                        lowerDesc.Contains("nordlynx") || lowerName.Contains("nordlynx") ||
+                        lowerDesc.Contains("wintun") || lowerName.Contains("wintun") ||
+                        lowerDesc.Contains("tap-windows") || lowerDesc.Contains("openvpn"))
                     {
                         continue;
                     }
@@ -130,7 +198,7 @@ namespace KellerDarts
                         {
                             continue;
                         }
-                        if (IPAddress.IsLoopback(uni.Address))
+                        if (IPAddress.IsLoopback(uni.Address) || !IsPrivateIpv4(uni.Address))
                         {
                             continue;
                         }
@@ -152,9 +220,14 @@ namespace KellerDarts
                         {
                             prio = prio - 1;
                         }
+                        IPAddress mask = (uni.IPv4Mask != null && !uni.IPv4Mask.Equals(IPAddress.Any))
+                            ? uni.IPv4Mask
+                            : IPAddress.Parse("255.255.255.0");
                         LanAddress item = new LanAddress();
                         item.Name = ni.Name;
                         item.Address = ip;
+                        item.IpAddress = uni.Address;
+                        item.SubnetMask = mask;
                         item.Priority = prio;
                         list.Add(item);
                     }
@@ -667,6 +740,7 @@ namespace KellerDarts
         private readonly string _webappDir;
         private readonly DartsDataStore _store;
         private readonly IPAddress _bindAddress;
+        private readonly IPAddress _subnetMask;
         private readonly int _requestedPort;
         private TcpListener _listener;
         private Thread _acceptThread;
@@ -680,15 +754,21 @@ namespace KellerDarts
         }
 
         public DartsTcpHttpServer(string webappDir, DartsDataStore store, int port)
-            : this(webappDir, store, IPAddress.Any, port)
+            : this(webappDir, store, IPAddress.Loopback, null, port)
         {
         }
 
         public DartsTcpHttpServer(string webappDir, DartsDataStore store, IPAddress bindAddress, int port)
+            : this(webappDir, store, bindAddress, null, port)
+        {
+        }
+
+        public DartsTcpHttpServer(string webappDir, DartsDataStore store, IPAddress bindAddress, IPAddress subnetMask, int port)
         {
             _webappDir = Path.GetFullPath(webappDir);
             _store = store;
-            _bindAddress = bindAddress ?? IPAddress.Any;
+            _bindAddress = bindAddress ?? IPAddress.Loopback;
+            _subnetMask = subnetMask;
             _requestedPort = port;
         }
 
@@ -733,6 +813,19 @@ namespace KellerDarts
                 try
                 {
                     TcpClient client = _listener.AcceptTcpClient();
+                    IPEndPoint remoteEp = client.Client != null ? client.Client.RemoteEndPoint as IPEndPoint : null;
+                    if (remoteEp == null || !NetworkHelper.IsClientAllowed(remoteEp.Address, _bindAddress, _subnetMask))
+                    {
+                        try
+                        {
+                            client.Close();
+                        }
+                        catch
+                        {
+                            // Ignore close errors
+                        }
+                        continue;
+                    }
                     ThreadPool.QueueUserWorkItem(HandleClient, client);
                 }
                 catch
@@ -752,6 +845,11 @@ namespace KellerDarts
             {
                 using (client)
                 {
+                    IPEndPoint remoteEp = client.Client != null ? client.Client.RemoteEndPoint as IPEndPoint : null;
+                    if (remoteEp == null || !NetworkHelper.IsClientAllowed(remoteEp.Address, _bindAddress, _subnetMask))
+                    {
+                        return;
+                    }
                     client.ReceiveTimeout = 10000;
                     client.SendTimeout = 10000;
                     NetworkStream stream = client.GetStream();
@@ -1017,9 +1115,6 @@ namespace KellerDarts
             sb.Append("Content-Type: ").Append(contentType).Append("\r\n");
             sb.Append("Content-Length: ").Append(bytes.Length).Append("\r\n");
             sb.Append("Cache-Control: no-cache, no-store, must-revalidate\r\n");
-            sb.Append("Access-Control-Allow-Origin: *\r\n");
-            sb.Append("Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS\r\n");
-            sb.Append("Access-Control-Allow-Headers: Content-Type\r\n");
             sb.Append("Connection: close\r\n\r\n");
             byte[] headerBytes = Encoding.ASCII.GetBytes(sb.ToString());
             output.Write(headerBytes, 0, headerBytes.Length);
@@ -1031,9 +1126,6 @@ namespace KellerDarts
         {
             StringBuilder sb = new StringBuilder();
             sb.Append("HTTP/1.1 ").Append(code).Append(" ").Append(reason).Append("\r\n");
-            sb.Append("Access-Control-Allow-Origin: *\r\n");
-            sb.Append("Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS\r\n");
-            sb.Append("Access-Control-Allow-Headers: Content-Type\r\n");
             sb.Append("Content-Length: 0\r\n");
             sb.Append("Connection: close\r\n\r\n");
             byte[] headerBytes = Encoding.ASCII.GetBytes(sb.ToString());
@@ -1191,6 +1283,7 @@ namespace KellerDarts
                 _cmbNet.Items.Add(local);
             }
             _cmbNet.SelectedIndex = selIdx;
+            _cmbNet.Enabled = !isServerRunning;
             srvCard.Controls.Add(_cmbNet);
 
             // Storage & Backup Card
@@ -1573,10 +1666,10 @@ namespace KellerDarts
             {
                 return;
             }
-            // If LAN server is already running, just open it locally; otherwise start a loopback-only server (not visible on LAN)
+            // If LAN server is already running, open it directly; otherwise start a loopback-only server (not visible on LAN)
             if (_lanServer != null && _lanServer.IsRunning)
             {
-                LaunchWebAppUrl("http://127.0.0.1:" + _lanServer.ActualPort);
+                LaunchWebAppUrl(BuildLanUrl(_lanServer.ActualPort));
                 return;
             }
             if (_localServer == null || !_localServer.IsRunning)
@@ -1615,16 +1708,35 @@ namespace KellerDarts
                 return;
             }
             List<LanAddress> addrs = NetworkHelper.GetLanAddresses();
-            if (string.IsNullOrEmpty(_preferredIp) && addrs.Count > 0)
+            if (addrs.Count == 0)
             {
-                _preferredIp = addrs[0].Address;
+                MessageBox.Show(
+                    "No local Wi-Fi or LAN network found. Connect to a local network first.",
+                    "KellerDarts",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning
+                );
+                return;
             }
+            LanAddress selected = addrs[0];
+            if (!string.IsNullOrEmpty(_preferredIp))
+            {
+                for (int i = 0; i < addrs.Count; i++)
+                {
+                    if (addrs[i].Address == _preferredIp)
+                    {
+                        selected = addrs[i];
+                        break;
+                    }
+                }
+            }
+            _preferredIp = selected.Address;
             try
             {
-                _lanServer = new DartsTcpHttpServer(_webappDir, _store, IPAddress.Any, _configuredPort);
+                _lanServer = new DartsTcpHttpServer(_webappDir, _store, selected.IpAddress, selected.SubnetMask, _configuredPort);
                 _lanServer.Start();
                 UpdateServerUi(true);
-                ShowHint("Ready on Wi-Fi");
+                ShowHint("Ready on local network");
             }
             catch (Exception ex)
             {

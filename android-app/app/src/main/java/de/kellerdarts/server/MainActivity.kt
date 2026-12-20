@@ -134,6 +134,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onDestroy() {
+        if (isFinishing && !isChangingConfigurations && DartsServerService.isServerRunning) {
+            val stop = Intent(this, DartsServerService::class.java).apply {
+                action = DartsServerService.ACTION_STOP
+            }
+            startService(stop)
+        }
+        super.onDestroy()
+    }
+
     private fun updateServerUi(running: Boolean) {
         if (running) {
             tvStatus.text = "● Server Running"
