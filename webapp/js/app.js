@@ -175,8 +175,8 @@
       clockHits = (st.clockDownTotalHits || 0) + (p.matchClockHits || 0);
       clockDarts = (st.clockDownTotalDarts || 0) + (p.matchDartsThrown || 0);
     }
-    var hitsPer3 = clockDarts > 0 ? ((clockHits / clockDarts) * 3).toFixed(1) : '0.0';
-    return hitsPer3 + '/3';
+    var hitPct = clockDarts > 0 ? Math.round((clockHits / clockDarts) * 100) : 0;
+    return 'Ø ' + hitPct + '%';
   }
 
   function switchView(viewName) {
@@ -655,13 +655,20 @@
     var pCount = g.players.length;
 
     byId('game-mode-badge').textContent = formatModeLabel(g.mode, g.outMode);
-    var fmt = 'Set ' + g.currentSetNumber + ' · Leg ' + g.currentLegNumber;
-    if (g.setsToWinMatch > 1 || g.legsToWinSet > 1) {
-      var sw = g.setsToWinMatch === 1 ? 'Set' : 'Sets';
-      var lw = g.legsToWinSet === 1 ? 'Leg' : 'Legs';
-      fmt += ' (First to ' + g.setsToWinMatch + ' ' + sw + ' · ' + g.legsToWinSet + ' ' + lw + '/Set)';
+    var fmtBadge = byId('game-format-badge');
+    if (isX01) {
+      var fmt = 'Set ' + g.currentSetNumber + ' · Leg ' + g.currentLegNumber;
+      if (g.setsToWinMatch > 1 || g.legsToWinSet > 1) {
+        var sw = g.setsToWinMatch === 1 ? 'Set' : 'Sets';
+        var lw = g.legsToWinSet === 1 ? 'Leg' : 'Legs';
+        fmt += ' (First to ' + g.setsToWinMatch + ' ' + sw + ' · ' + g.legsToWinSet + ' ' + lw + '/Set)';
+      }
+      fmtBadge.textContent = fmt;
+      fmtBadge.className = 'pill pill-muted';
+    } else {
+      fmtBadge.textContent = '';
+      fmtBadge.className = 'pill pill-muted hidden';
     }
-    byId('game-format-badge').textContent = fmt;
 
     var sbHtml = '';
     var i, d, p, isActive;
@@ -670,7 +677,7 @@
       isActive = (i === g.currentPlayerIndex);
       var cardCls = 'score-card count-' + pCount + (isActive ? ' active' : '');
 
-      var setsLegs = isX01 ? ('S:' + p.setsWon + ' L:' + p.legsWonInSet) : ('L:' + p.legsWonInSet);
+      var setsLegsHtml = isX01 ? ('<span class="sc-sets-legs">S:' + p.setsWon + ' L:' + p.legsWonInSet + '</span>') : '';
       var overallBadge = getPlayerOverallBadge(g, p);
 
       var mainHtml = '';
@@ -722,14 +729,13 @@
         var mainTxt = curT === null ? 'WIN' : (curT === 25 ? 'BULL' : String(curT));
         var pct = Math.min(100, Math.round((p.clockIndex / targets.length) * 100));
         mainHtml = '<div class="sc-score">' + mainTxt + '</div>' +
-          '<div class="sc-clock-sub">Target ' + Math.min(p.clockIndex + 1, targets.length) + '/' + targets.length + ' (' + pct + '%)</div>' +
           '<div class="clock-progress"><div class="clock-progress-fill" style="width:' + pct + '%;"></div></div>';
         var hint = Engine.getClockFinishHint(g, i);
         if (hint) {
           checkoutHtml = '<div class="sc-checkout clock-win">' + escapeHtml(hint) + '</div>';
         } else {
           var remaining = Math.max(0, targets.length - p.clockIndex);
-          checkoutHtml = '<div class="sc-checkout">' + remaining + ' target(s) left</div>';
+          checkoutHtml = '<div class="sc-checkout">' + remaining + ' left</div>';
         }
         var hitRate = p.matchDartsThrown > 0 ? Math.round((p.matchClockHits / p.matchDartsThrown) * 100) : 0;
         footHtml = '<span>' + hitRate + '% Hits</span><span>' + p.dartsThrownInLeg + ' Darts</span>';
@@ -738,6 +744,7 @@
       var dartsToShow = isActive ? g.currentTurnDarts : p.lastTurnDarts;
       var slotsHtml = '';
       var visitSum = 0;
+      var visitAdvance = 0;
       for (d = 0; d < 3; d++) {
         if (dartsToShow && d < dartsToShow.length) {
           var dr = dartsToShow[d];
@@ -749,6 +756,7 @@
           }
           slotsHtml += '<div class="' + slotCls + '">' + escapeHtml(dr.label) + '</div>';
           visitSum += dr.points || 0;
+          visitAdvance += dr.advance || 0;
         } else {
           slotsHtml += '<div class="dart-slot">—</div>';
         }
@@ -757,7 +765,7 @@
       var totalText = '';
       var totalCls = 'visit-total';
       if (isActive) {
-        totalText = isX01 ? String(visitSum) : (dartsToShow.length + '/3');
+        totalText = isX01 ? String(visitSum) : ('+' + visitAdvance);
       } else if (p.lastTurnDarts && p.lastTurnDarts.length > 0) {
         if (p.lastTurnWasBust) {
           totalText = 'BUST';
@@ -776,7 +784,7 @@
             '<span class="sc-name">' + escapeHtml(p.name) + '</span>' +
             '<span class="sc-overall-badge">' + escapeHtml(overallBadge) + '</span>' +
           '</div>' +
-          '<span class="sc-sets-legs">' + setsLegs + '</span>' +
+          setsLegsHtml +
         '</div>' +
         '<div class="sc-main">' + mainHtml + '</div>' +
         '<div class="sc-darts-row">' +
@@ -860,12 +868,12 @@
     var i, p;
     for (i = 0; i < g.players.length; i++) {
       p = g.players[i];
-      var rightText = 'S:' + p.setsWon + ' · L:' + p.legsWonInSet;
+      var rightText = '';
       if (Engine.isX01Mode(g.mode)) {
-        rightText += ' · Avg ' + Engine.getPlayerMatchAverage(p).toFixed(1);
+        rightText = 'S:' + p.setsWon + ' · L:' + p.legsWonInSet + ' · Avg ' + Engine.getPlayerMatchAverage(p).toFixed(1);
       } else {
         var hr = p.matchDartsThrown > 0 ? Math.round((p.matchClockHits / p.matchDartsThrown) * 100) : 0;
-        rightText += ' · ' + hr + '% Hits';
+        rightText = p.matchDartsThrown + ' Darts · ' + hr + '% Hits';
       }
       sumHtml += '<div class="modal-sum-row">' +
         '<strong>' + escapeHtml(p.name) + '</strong>' +
@@ -1049,23 +1057,19 @@
     } else if (tab === 'clock') {
       var upWinPct = s.clockUpPlayed > 0 ? Math.round((s.clockUpWon / s.clockUpPlayed) * 100) : 0;
       var upHit = s.clockUpTotalDarts > 0 ? Math.round((s.clockUpTotalHits / s.clockUpTotalDarts) * 100) : 0;
-      var upPer3 = s.clockUpTotalDarts > 0 ? ((s.clockUpTotalHits / s.clockUpTotalDarts) * 3).toFixed(1) : '0.0';
       var downWinPct = s.clockDownPlayed > 0 ? Math.round((s.clockDownWon / s.clockDownPlayed) * 100) : 0;
       var downHit = s.clockDownTotalDarts > 0 ? Math.round((s.clockDownTotalHits / s.clockDownTotalDarts) * 100) : 0;
-      var downPer3 = s.clockDownTotalDarts > 0 ? ((s.clockDownTotalHits / s.clockDownTotalDarts) * 3).toFixed(1) : '0.0';
       detail += '<div class="stats-section-title">Clock · 1 → 20 → Bull</div>' +
         '<div class="stats-row">' +
           tile(s.clockUpWon + '/' + s.clockUpPlayed + ' (' + upWinPct + '%)', 'Wins') +
           tile(s.clockUpBestDarts !== null ? s.clockUpBestDarts + ' D.' : '—', 'Best Darts') +
           tile(upHit + '%', 'Hit %') +
-          tile(upPer3 + '/3', 'Hits / 3 Darts') +
         '</div>' +
         '<div class="stats-section-title">Clock · 20 → 1 → Bull</div>' +
         '<div class="stats-row">' +
           tile(s.clockDownWon + '/' + s.clockDownPlayed + ' (' + downWinPct + '%)', 'Wins') +
           tile(s.clockDownBestDarts !== null ? s.clockDownBestDarts + ' D.' : '—', 'Best Darts') +
           tile(downHit + '%', 'Hit %') +
-          tile(downPer3 + '/3', 'Hits / 3 Darts') +
         '</div>' +
         '<div class="stats-section-title">Clock Extras</div>' +
         '<div class="stats-row">' +

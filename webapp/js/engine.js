@@ -208,8 +208,8 @@
   function createGameState(config) {
     var mode = config.mode || '501';
     var outMode = isX01Mode(mode) ? (config.outMode === 'single' ? 'single' : 'double') : 'single';
-    var legsToWinSet = Math.max(1, parseInt(config.legsToWinSet, 10) || 1);
-    var setsToWinMatch = Math.max(1, parseInt(config.setsToWinMatch, 10) || 1);
+    var legsToWinSet = isClockMode(mode) ? 1 : Math.max(1, parseInt(config.legsToWinSet, 10) || 1);
+    var setsToWinMatch = isClockMode(mode) ? 1 : Math.max(1, parseInt(config.setsToWinMatch, 10) || 1);
     var players = [];
     var i;
     for (i = 0; i < config.players.length; i++) {
@@ -757,10 +757,9 @@
       if (isWinner) {
         stats.matchesWon += 1;
       }
-      stats.legsPlayed += state.totalCompletedLegs;
-      stats.legsWon += mp.totalLegsWon;
-
       if (isX01Mode(state.mode)) {
+        stats.legsPlayed += state.totalCompletedLegs;
+        stats.legsWon += mp.totalLegsWon;
         stats.x01DartsThrown += mp.matchDartsThrown;
         stats.x01PointsScored += mp.matchPointsScored;
         stats.x01First9Darts += mp.matchFirst9Darts;
