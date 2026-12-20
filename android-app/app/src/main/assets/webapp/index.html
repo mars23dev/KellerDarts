@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="KellerDarts">
+  <meta name="format-detection" content="telephone=no">
+  <title>KellerDarts</title>
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div id="app" class="app-shell">
+
+    <!-- ==================== MINIMAL HEADER ==================== -->
+    <header id="app-header" class="top-bar">
+      <button type="button" id="brand-home-btn" class="top-bar-brand">
+        <span class="brand-mark">
+          <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="10" fill="none" stroke="#10b981" stroke-width="2"></circle>
+            <circle cx="12" cy="12" r="6" fill="none" stroke="#f59e0b" stroke-width="1.8"></circle>
+            <circle cx="12" cy="12" r="2.2" fill="#f43f5e"></circle>
+          </svg>
+        </span>
+        <span class="brand-title">KellerDarts</span>
+      </button>
+
+      <div id="header-context" class="header-context"></div>
+
+      <button type="button" id="settings-btn" class="gear-btn" aria-label="Settings" title="Settings">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+        </svg>
+      </button>
+    </header>
+
+    <!-- ==================== VIEW 1: HOME (ULTRA MINIMAL) ==================== -->
+    <section id="view-home" class="view view-home active">
+      <div class="home-center">
+        <div class="home-grid">
+          <button type="button" id="home-new-game-btn" class="home-card home-card-primary">
+            <span class="home-card-icon">🎯</span>
+            <span class="home-card-title">New Game</span>
+          </button>
+          <button type="button" id="home-players-btn" class="home-card">
+            <span class="home-card-icon">👤</span>
+            <span class="home-card-title">Players</span>
+          </button>
+        </div>
+        <button type="button" id="home-resume-btn" class="btn btn-resume home-resume hidden">Resume Active Game</button>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 2: NEW GAME WIZARD ==================== -->
+    <section id="view-newgame" class="view view-newgame">
+      <div class="wizard-top">
+        <button type="button" id="wizard-back-btn" class="btn btn-small btn-ghost">← Back</button>
+        <div id="wizard-step-title" class="wizard-step-title">Select Mode</div>
+        <div class="wizard-top-spacer"></div>
+      </div>
+
+      <!-- Wizard Step 1: Mode (301 / 501 / Clock) -->
+      <div id="wizard-step-mode" class="wizard-step active">
+        <div class="wizard-mode-grid">
+          <button type="button" class="wizard-card" data-pick-mode="301">
+            <span class="wizard-card-big">301</span>
+            <span class="wizard-card-sub">Quick Game</span>
+          </button>
+          <button type="button" class="wizard-card" data-pick-mode="501">
+            <span class="wizard-card-big">501</span>
+            <span class="wizard-card-sub">Classic</span>
+          </button>
+          <button type="button" class="wizard-card" data-pick-mode="clock">
+            <span class="wizard-card-big">Clock</span>
+            <span class="wizard-card-sub">Around the Clock</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Wizard Step 2a: 301 / 501 Sets, Legs & Out Mode -->
+      <div id="wizard-step-x01" class="wizard-step">
+        <div class="panel wizard-options-card">
+          <div class="stepper-row">
+            <div class="stepper-card">
+              <div class="field-label">Legs per Set</div>
+              <div class="stepper">
+                <button type="button" class="step-btn" id="legs-minus">−</button>
+                <span class="step-val" id="legs-value">1</span>
+                <button type="button" class="step-btn" id="legs-plus">+</button>
+              </div>
+            </div>
+            <div class="stepper-card">
+              <div class="field-label">Sets to Win</div>
+              <div class="stepper">
+                <button type="button" class="step-btn" id="sets-minus">−</button>
+                <span class="step-val" id="sets-value">1</span>
+                <button type="button" class="step-btn" id="sets-plus">+</button>
+              </div>
+            </div>
+          </div>
+          <div id="x01-format-preview" class="format-preview">First to 1 Set · 1 Leg per Set</div>
+
+          <div class="setup-block">
+            <div class="field-label">Checkout Mode</div>
+            <div class="segmented-control">
+              <button type="button" class="seg-btn active" data-out="double">Double Out</button>
+              <button type="button" class="seg-btn" data-out="single">Single Out</button>
+            </div>
+          </div>
+
+          <div class="setup-block">
+            <button type="button" id="x01-next-btn" class="btn btn-start">Next →</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Wizard Step 2b: Clock Direction -->
+      <div id="wizard-step-clock" class="wizard-step">
+        <div class="clock-step-wrap">
+          <div class="clock-dir-grid">
+            <button type="button" class="wizard-card clock-dir-card" data-clock-dir="clock_up">
+              <span class="wizard-card-big">1 → 20 → Bull</span>
+              <span class="wizard-card-sub">Forward</span>
+            </button>
+            <button type="button" class="wizard-card clock-dir-card" data-clock-dir="clock_down">
+              <span class="wizard-card-big">20 → 1 → Bull</span>
+              <span class="wizard-card-sub">Reverse</span>
+            </button>
+          </div>
+          <div class="clock-rule-line">Single = +1 · Double skips 1 · Triple skips 2 (Bull may be skipped)</div>
+        </div>
+      </div>
+
+      <!-- Wizard Step 3: Select Players & Order -->
+      <div id="wizard-step-players" class="wizard-step">
+        <div class="players-pick-columns">
+          <div class="panel pick-col">
+            <h2 class="panel-title">Select Players <span class="muted-small">(max 4)</span></h2>
+            <div class="inline-create">
+              <input type="text" id="setup-new-player-name" class="text-input" maxlength="20" placeholder="New player name...">
+              <button type="button" id="setup-add-player-btn" class="btn btn-accent">+ Add</button>
+            </div>
+            <div id="setup-player-pool" class="scroll-list player-pool"></div>
+          </div>
+
+          <div class="panel pick-col pick-col-right">
+            <div class="panel-title-row">
+              <h2 class="panel-title">Playing Order</h2>
+              <button type="button" id="shuffle-order-btn" class="btn btn-small btn-ghost">Shuffle</button>
+            </div>
+            <div id="setup-selected-list" class="scroll-list selected-list"></div>
+            <div class="setup-actions">
+              <button type="button" id="start-game-btn" class="btn btn-start" disabled>START GAME</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 3: PLAYERS & STATS ==================== -->
+    <section id="view-players" class="view view-players">
+      <div class="sub-top">
+        <button type="button" id="players-back-btn" class="btn btn-small btn-ghost">← Home</button>
+        <div class="wizard-step-title">Players</div>
+        <div class="wizard-top-spacer"></div>
+      </div>
+      <div class="players-layout">
+        <div class="panel players-sidebar">
+          <h2 class="panel-title">Players</h2>
+          <div class="inline-create">
+            <input type="text" id="manage-new-player-name" class="text-input" maxlength="20" placeholder="New player...">
+            <button type="button" id="manage-add-player-btn" class="btn btn-accent">+ Add</button>
+          </div>
+          <div id="manage-player-list" class="scroll-list manage-list"></div>
+        </div>
+        <div class="panel players-detail">
+          <div id="player-stats-container" class="stats-container"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 4: SETTINGS (HISTORY & BACKUP) ==================== -->
+    <section id="view-settings" class="view view-history">
+      <div class="sub-top">
+        <button type="button" id="settings-back-btn" class="btn btn-small btn-ghost">← Home</button>
+        <div class="wizard-step-title">Settings</div>
+        <div class="wizard-top-spacer"></div>
+      </div>
+      <div class="history-layout">
+        <div class="panel history-col">
+          <h2 class="panel-title">Recent Matches</h2>
+          <div id="history-list" class="scroll-list history-list"></div>
+        </div>
+        <div class="panel backup-col">
+          <h2 class="panel-title">Storage &amp; Backup</h2>
+          <div id="server-info-box" class="info-box"></div>
+          <div class="backup-actions">
+            <button type="button" id="export-json-btn" class="btn btn-accent btn-block">Download Backup (JSON)</button>
+            <label class="btn btn-ghost btn-block file-label">
+              Restore Backup (JSON)
+              <input type="file" id="import-json-input" accept=".json,application/json">
+            </label>
+          </div>
+          <p class="backup-hint">
+            Tip: On Android you can back up and restore directly to <strong>Google Drive</strong> inside Settings.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 5: LIVE GAME (ZERO SCROLL) ==================== -->
+    <section id="view-game" class="view view-game">
+
+      <!-- Minimal Game Top Bar -->
+      <div class="game-top-bar">
+        <div class="game-top-left">
+          <button type="button" id="game-menu-btn" class="btn btn-small btn-ghost">← Home</button>
+          <span id="game-mode-badge" class="pill pill-mode">501 · DO</span>
+          <span id="game-format-badge" class="pill pill-muted">Set 1 · Leg 1</span>
+        </div>
+        <div class="game-top-right">
+          <button type="button" id="game-new-leg-reset-btn" class="btn btn-small btn-ghost hidden">Restart</button>
+        </div>
+      </div>
+
+      <!-- Scoreboard Row (1-4 Players Always Visible) -->
+      <div id="scoreboard" class="scoreboard"></div>
+
+      <!-- Turn Status Bar -->
+      <div id="turn-status-bar" class="turn-status-bar">
+        <div class="turn-status-left">
+          <span id="turn-player-dot" class="player-dot"></span>
+          <span id="turn-player-name" class="turn-player-name">-</span>
+          <span id="turn-dart-counter" class="turn-dart-counter">Dart 1/3</span>
+        </div>
+        <div id="turn-status-msg" class="turn-status-msg">Ready</div>
+        <div class="turn-status-right">
+          <span id="mult-indicator" class="mult-indicator mult-single">SINGLE</span>
+        </div>
+      </div>
+
+      <!-- Calculator Keypad (Fills remaining viewport height) -->
+      <div id="keypad-area" class="keypad-area">
+        <div id="keypad-numbers" class="keypad-numbers"></div>
+        <div class="keypad-side">
+          <div class="side-row">
+            <button type="button" id="btn-mult-double" class="pad-btn side-btn btn-double-toggle">DOUBLE</button>
+            <button type="button" id="btn-mult-triple" class="pad-btn side-btn btn-triple-toggle">TRIPLE</button>
+          </div>
+          <div class="side-row">
+            <button type="button" id="btn-bull-25" class="pad-btn side-btn btn-bull">25</button>
+            <button type="button" id="btn-bull-50" class="pad-btn side-btn btn-bullseye">50</button>
+          </div>
+          <div class="side-row">
+            <button type="button" id="btn-miss" class="pad-btn side-btn btn-miss">0 · MISS</button>
+          </div>
+          <div class="side-row">
+            <button type="button" id="btn-undo" class="pad-btn side-btn btn-undo">↶ UNDO</button>
+          </div>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- ==================== OVERLAY MODAL (LEG / MATCH WIN) ==================== -->
+    <div id="win-modal" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <div id="win-modal-kicker" class="modal-kicker">LEG WON</div>
+        <h2 id="win-modal-title" class="modal-title">Player</h2>
+        <div id="win-modal-subtitle" class="modal-subtitle"></div>
+        <div id="win-modal-summary" class="modal-summary"></div>
+        <div id="win-modal-actions" class="modal-actions"></div>
+      </div>
+    </div>
+
+    <!-- ==================== CONFIRM / MESSAGE TOAST ==================== -->
+    <div id="toast" class="toast hidden"></div>
+
+  </div>
+
+  <script src="js/checkouts.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
