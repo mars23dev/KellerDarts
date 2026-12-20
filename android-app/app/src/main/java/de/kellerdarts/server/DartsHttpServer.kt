@@ -15,7 +15,7 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 /**
- * Lightweight embedded HTTP/1.1 server hosting assets/webapp/ and the /api/* endpoints.
+ * Lightweight embedded HTTP/1.1 server hosting assets/webapp/ and the /api/ endpoints.
  * Serves static assets and JSON API over plain HTTP on local Wi-Fi.
  */
 class DartsHttpServer(
