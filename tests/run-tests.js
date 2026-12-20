@@ -13,7 +13,7 @@ const ANDROID_ASSETS_DIR = path.join(ROOT, 'android-app', 'app', 'src', 'main', 
 
 const Checkouts = require(path.join(WEBAPP_DIR, 'js', 'checkouts.js'));
 const Engine = require(path.join(WEBAPP_DIR, 'js', 'engine.js'));
-const { createServer } = require(path.join(ROOT, 'windows-server', 'server.js'));
+const { createServer, isPrivateIpv4, isIpInSubnet, isClientAllowed } = require(path.join(ROOT, 'windows-server', 'server.js'));
 
 let passed = 0;
 function test(name, fn) {
@@ -589,6 +589,37 @@ async function main() {
       const r = await httpRequest(port, 'GET', '/api/health');
       assert.strictEqual(r.status, 200);
       assert.strictEqual(r.json.ok, true);
+      assert.strictEqual(r.headers['access-control-allow-origin'], undefined);
+    });
+
+    test('Same-subnet / RFC1918 filtering (isPrivateIpv4, isIpInSubnet, isClientAllowed)', () => {
+      assert.strictEqual(isPrivateIpv4('192.168.178.42'), true);
+      assert.strictEqual(isPrivateIpv4('10.0.0.5'), true);
+      assert.strictEqual(isPrivateIpv4('172.16.0.1'), true);
+      assert.strictEqual(isPrivateIpv4('172.31.255.254'), true);
+      assert.strictEqual(isPrivateIpv4('172.32.0.1'), false);
+      assert.strictEqual(isPrivateIpv4('100.64.0.1'), false);
+      assert.strictEqual(isPrivateIpv4('8.8.8.8'), false);
+      assert.strictEqual(isPrivateIpv4('93.184.216.34'), false);
+
+      assert.strictEqual(isIpInSubnet('192.168.178.99', '192.168.178.42', '255.255.255.0'), true);
+      assert.strictEqual(isIpInSubnet('192.168.179.99', '192.168.178.42', '255.255.255.0'), false);
+      assert.strictEqual(isIpInSubnet('172.16.200.5', '172.16.1.10', '255.255.0.0'), true);
+      assert.strictEqual(isIpInSubnet('172.17.0.5', '172.16.1.10', '255.255.0.0'), false);
+      assert.strictEqual(isIpInSubnet('10.200.3.4', '10.0.0.1', '255.0.0.0'), true);
+
+      const subnets = [{ address: '192.168.178.42', netmask: '255.255.255.0' }];
+      assert.strictEqual(isClientAllowed('192.168.178.99', subnets), true);
+      assert.strictEqual(isClientAllowed('::ffff:192.168.178.20', subnets), true);
+      assert.strictEqual(isClientAllowed('192.168.179.99', subnets), false);
+      assert.strictEqual(isClientAllowed('8.8.8.8', subnets), false);
+      assert.strictEqual(isClientAllowed('::ffff:8.8.8.8', subnets), false);
+      assert.strictEqual(isClientAllowed('93.184.216.34', subnets), false);
+      assert.strictEqual(isClientAllowed('100.64.0.1', subnets), false);
+      assert.strictEqual(isClientAllowed('127.0.0.1', subnets), true);
+      assert.strictEqual(isClientAllowed('::1', subnets), true);
+      assert.strictEqual(isClientAllowed('::ffff:127.0.0.1', subnets), true);
+      assert.strictEqual(isClientAllowed('192.168.178.99', []), false);
     });
 
     let createdId = null;
@@ -677,6 +708,26 @@ async function main() {
     }
   });
 
+  test('Android host mode enforces same-subnet binding and auto-stop on close', () => {
+    const manifest = fs.readFileSync(path.join(ROOT, 'android-app/app/src/main/AndroidManifest.xml'), 'utf8');
+    assert(manifest.includes('android:stopWithTask="true"'), 'DartsServerService must set android:stopWithTask="true"');
+
+    const svc = fs.readFileSync(path.join(ROOT, 'android-app/app/src/main/java/de/kellerdarts/server/DartsServerService.kt'), 'utf8');
+    assert(svc.includes('START_NOT_STICKY'), 'DartsServerService must return START_NOT_STICKY');
+    assert(!/\bSTART_STICKY\b/.test(svc), 'DartsServerService must not use START_STICKY');
+    assert(svc.includes('override fun onTaskRemoved'), 'DartsServerService must override onTaskRemoved');
+    assert(svc.includes('NetworkUtils.getLocalNetworkBinding()'), 'DartsServerService must bind via NetworkUtils.getLocalNetworkBinding()');
+
+    const srvCode = fs.readFileSync(path.join(ROOT, 'android-app/app/src/main/java/de/kellerdarts/server/DartsHttpServer.kt'), 'utf8');
+    assert(!srvCode.includes('ServerSocket(port)'), 'DartsHttpServer must not bind wildcard ServerSocket(port)');
+    assert(srvCode.includes('NetworkUtils.isClientAllowed'), 'DartsHttpServer must verify client IP via NetworkUtils.isClientAllowed');
+    assert(!srvCode.includes('Access-Control-Allow-Origin: *'), 'DartsHttpServer must not send wildcard CORS');
+
+    const mainAct = fs.readFileSync(path.join(ROOT, 'android-app/app/src/main/java/de/kellerdarts/server/MainActivity.kt'), 'utf8');
+    assert(mainAct.includes('override fun onDestroy()'), 'MainActivity must override onDestroy()');
+    assert(mainAct.includes('isFinishing'), 'MainActivity.onDestroy() must check isFinishing before stopping server');
+  });
+
   console.log('\n=== 7. WINDOWS DESKTOP APP (KellerDarts.exe) INTEGRATION TESTS ===');
   if (process.platform !== 'win32') {
     console.log('  [SKIP] Windows desktop app build/integration tests skipped on ' + process.platform);
@@ -721,6 +772,7 @@ async function main() {
         assert.strictEqual(r.status, 200);
         assert.strictEqual(r.json.ok, true);
         assert.strictEqual(r.json.hostType, 'Windows App');
+        assert.strictEqual(r.headers['access-control-allow-origin'], undefined);
       });
 
       await testAsync('KellerDarts.exe full API CRUD & disk persistence', async () => {

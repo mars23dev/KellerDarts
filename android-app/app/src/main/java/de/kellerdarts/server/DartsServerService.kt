@@ -7,9 +7,14 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkRequest
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 
@@ -43,6 +48,10 @@ class DartsServerService : Service() {
     private var httpServer: DartsHttpServer? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
+    private var boundIp: String? = null
+    private var connectivityManager: ConnectivityManager? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
     private lateinit var repository: DataRepository
 
     override fun onCreate() {
@@ -57,17 +66,23 @@ class DartsServerService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_STOP -> {
-                stopServerAndSelf()
-                return START_NOT_STICKY
-            }
-            ACTION_START, null -> {
-                val port = intent?.getIntExtra(EXTRA_PORT, activePort) ?: activePort
+            ACTION_START -> {
+                val port = intent.getIntExtra(EXTRA_PORT, activePort)
                 startServer(port)
-                return START_STICKY
+            }
+            ACTION_STOP, null -> {
+                stopServerAndSelf()
+            }
+            else -> {
+                stopServerAndSelf()
             }
         }
         return START_NOT_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        stopServerAndSelf()
+        super.onTaskRemoved(rootIntent)
     }
 
     private fun startServer(port: Int) {
@@ -75,24 +90,72 @@ class DartsServerService : Service() {
             broadcastState(true, activeUrl, null)
             return
         }
+        unregisterNetworkWatch()
         stopHttpOnly()
+        val binding = NetworkUtils.getLocalNetworkBinding()
+        if (binding == null) {
+            isServerRunning = false
+            activeUrl = ""
+            boundIp = null
+            broadcastState(false, "", "No local Wi-Fi or LAN network connected.")
+            stopSelf()
+            return
+        }
         try {
-            val server = DartsHttpServer(assets, repository, port)
+            val server = DartsHttpServer(assets, repository, port, binding.address, binding.prefixLength)
             server.start()
             httpServer = server
             activePort = port
-            activeUrl = NetworkUtils.buildServerUrl(port)
+            boundIp = binding.ip
+            activeUrl = "http://${binding.ip}:$port"
             isServerRunning = true
 
             acquireLocks()
+            registerNetworkWatch()
             startForeground(NOTIFICATION_ID, buildNotification(activeUrl))
             broadcastState(true, activeUrl, null)
         } catch (e: Exception) {
+            unregisterNetworkWatch()
             isServerRunning = false
             activeUrl = ""
+            boundIp = null
             broadcastState(false, "", e.message ?: "Server failed to start")
             stopSelf()
         }
+    }
+
+    private fun registerNetworkWatch() {
+        unregisterNetworkWatch()
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onLost(network: Network) {
+                    mainHandler.post {
+                        val ip = boundIp
+                        if (isServerRunning && ip != null && !NetworkUtils.isIpv4AddressActive(ip)) {
+                            stopServerAndSelf()
+                        }
+                    }
+                }
+            }
+            cm.registerNetworkCallback(NetworkRequest.Builder().build(), callback)
+            connectivityManager = cm
+            networkCallback = callback
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun unregisterNetworkWatch() {
+        val cm = connectivityManager
+        val cb = networkCallback
+        if (cm != null && cb != null) {
+            try {
+                cm.unregisterNetworkCallback(cb)
+            } catch (_: Exception) {
+            }
+        }
+        networkCallback = null
+        connectivityManager = null
     }
 
     private fun stopHttpOnly() {
@@ -101,12 +164,17 @@ class DartsServerService : Service() {
     }
 
     private fun stopServerAndSelf() {
+        unregisterNetworkWatch()
         stopHttpOnly()
         releaseLocks()
         isServerRunning = false
         activeUrl = ""
+        boundIp = null
         broadcastState(false, "", null)
-        stopForeground(STOP_FOREGROUND_REMOVE)
+        try {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } catch (_: Exception) {
+        }
         stopSelf()
     }
 
@@ -149,7 +217,7 @@ class DartsServerService : Service() {
             "KellerDarts Server",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Shows when the Darts WebApp is reachable on local Wi-Fi."
+            description = "Shows when the Darts WebApp is reachable on your local network."
         }
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(channel)
@@ -198,9 +266,17 @@ class DartsServerService : Service() {
     }
 
     override fun onDestroy() {
+        unregisterNetworkWatch()
         stopHttpOnly()
         releaseLocks()
         isServerRunning = false
+        activeUrl = ""
+        boundIp = null
+        try {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } catch (_: Exception) {
+        }
+        broadcastState(false, "", null)
         super.onDestroy()
     }
 

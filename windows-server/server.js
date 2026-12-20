@@ -24,13 +24,68 @@ const MIME_TYPES = {
   '.txt': 'text/plain; charset=utf-8'
 };
 
+const EXCLUDED_IFACE_RE = /(vmware|virtualbox|hyper-v|vethernet|\bwg\d*|wireguard|tailscale|\btun\d*|\btap\d*|vpn|zerotier|hamachi|nordlynx)/i;
+
+function isPrivateIpv4(ip) {
+  if (typeof ip !== 'string') return false;
+  const parts = ip.split('.');
+  if (parts.length !== 4) return false;
+  const nums = parts.map((p) => (/^\d+$/.test(p) ? parseInt(p, 10) : -1));
+  if (nums.some((n) => n < 0 || n > 255)) return false;
+  if (nums[0] === 10) return true;
+  if (nums[0] === 172 && nums[1] >= 16 && nums[1] <= 31) return true;
+  if (nums[0] === 192 && nums[1] === 168) return true;
+  return false;
+}
+
+function ipv4ToUint32(ip) {
+  if (typeof ip !== 'string') return null;
+  const parts = ip.split('.');
+  if (parts.length !== 4) return null;
+  let value = 0;
+  for (let i = 0; i < 4; i++) {
+    if (!/^\d+$/.test(parts[i])) return null;
+    const n = parseInt(parts[i], 10);
+    if (n < 0 || n > 255) return null;
+    value = ((value << 8) | n) >>> 0;
+  }
+  return value;
+}
+
+function normalizeRemoteIp(remoteAddress) {
+  if (typeof remoteAddress !== 'string') return '';
+  let addr = remoteAddress.trim();
+  if (addr.toLowerCase().startsWith('::ffff:')) {
+    addr = addr.slice(7);
+  }
+  return addr;
+}
+
+function isIpInSubnet(clientIp, hostIp, netmask) {
+  const c = ipv4ToUint32(clientIp);
+  const h = ipv4ToUint32(hostIp);
+  const m = ipv4ToUint32(netmask || '255.255.255.0');
+  if (c === null || h === null || m === null) return false;
+  return ((c & m) >>> 0) === ((h & m) >>> 0);
+}
+
+function isClientAllowed(remoteAddress, allowedSubnets) {
+  const ip = normalizeRemoteIp(remoteAddress);
+  if (!ip) return false;
+  if (ip === '127.0.0.1' || ip === '::1') return true;
+  if (!isPrivateIpv4(ip)) return false;
+  if (!Array.isArray(allowedSubnets) || allowedSubnets.length === 0) return false;
+  return allowedSubnets.some((s) => s && isPrivateIpv4(s.address) && isIpInSubnet(ip, s.address, s.netmask || '255.255.255.0'));
+}
+
 function getLanAddresses() {
   const interfaces = os.networkInterfaces();
   const candidates = [];
   for (const name of Object.keys(interfaces)) {
+    if (EXCLUDED_IFACE_RE.test(name)) continue;
     const entries = interfaces[name] || [];
     for (const info of entries) {
-      if (info.family === 'IPv4' && !info.internal) {
+      if (info.family === 'IPv4' && !info.internal && isPrivateIpv4(info.address)) {
         let priority = 3;
         if (info.address.startsWith('192.168.')) {
           priority = 0;
@@ -39,7 +94,12 @@ function getLanAddresses() {
         } else if (/^172\.(1[6-9]|2\d|3[0-1])\./.test(info.address)) {
           priority = 2;
         }
-        candidates.push({ name, address: info.address, priority });
+        candidates.push({
+          name,
+          address: info.address,
+          netmask: info.netmask || '255.255.255.0',
+          priority
+        });
       }
     }
   }
@@ -81,10 +141,7 @@ function sendJson(res, statusCode, payload) {
   res.writeHead(statusCode, {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-cache, no-store, must-revalidate',
-    'Content-Length': Buffer.byteLength(body, 'utf8'),
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type'
+    'Content-Length': Buffer.byteLength(body, 'utf8')
   });
   res.end(body);
 }
@@ -149,17 +206,35 @@ function createServer(options = {}) {
     return normalized;
   }
 
+  function resolveAllowedSubnets(srv) {
+    if (Array.isArray(options.allowedSubnets)) {
+      return options.allowedSubnets;
+    }
+    const addrInfo = srv.address();
+    const bindIp = addrInfo && typeof addrInfo === 'object' ? normalizeRemoteIp(addrInfo.address) : '';
+    if (!bindIp || bindIp === '127.0.0.1' || bindIp === '::1') {
+      return [];
+    }
+    if (isPrivateIpv4(bindIp)) {
+      const match = getLanAddresses().find((a) => a.address === bindIp);
+      return [{ address: bindIp, netmask: match ? match.netmask : '255.255.255.0' }];
+    }
+    return [];
+  }
+
   const server = http.createServer(async (req, res) => {
+    const effectiveSubnets = resolveAllowedSubnets(server);
+    if (!isClientAllowed(req.socket && req.socket.remoteAddress, effectiveSubnets)) {
+      sendJson(res, 403, { error: 'Forbidden: local network only' });
+      return;
+    }
+
     const parsedUrl = new URL(req.url || '/', 'http://localhost');
     const pathname = decodeURIComponent(parsedUrl.pathname);
     const method = (req.method || 'GET').toUpperCase();
 
     if (method === 'OPTIONS') {
-      res.writeHead(204, {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type'
-      });
+      res.writeHead(204);
       res.end();
       return;
     }
@@ -345,23 +420,22 @@ function createServer(options = {}) {
 
 if (require.main === module) {
   const port = parseInt(process.env.PORT || process.argv[2] || '8080', 10) || 8080;
-  const server = createServer();
-  server.listen(port, '0.0.0.0', () => {
-    const addrs = getLanAddresses();
+  const addrs = getLanAddresses();
+  if (addrs.length === 0) {
+    console.error('[KellerDarts] No active local Wi-Fi/LAN IPv4 interface found. Refusing to bind 0.0.0.0.');
+    process.exit(1);
+  }
+  const primary = addrs[0];
+  const server = createServer({ allowedSubnets: [primary] });
+  server.listen(port, primary.address, () => {
     console.log('');
     console.log('====================================================');
     console.log('  KellerDarts Server is running!');
     console.log('====================================================');
-    console.log('  Local (this PC):    http://localhost:' + port);
-    if (addrs.length > 0) {
-      console.log('');
-      console.log('  Open this URL on your tablet or phone:');
-      for (const a of addrs) {
-        console.log('  -->  http://' + a.address + ':' + port + '   (' + a.name + ')');
-      }
-    } else {
-      console.log('  No active Wi-Fi/LAN IPv4 address found.');
-    }
+    console.log('  Bound to local subnet: ' + primary.address + ' / ' + primary.netmask + ' (' + primary.name + ')');
+    console.log('');
+    console.log('  Open this URL on your tablet or phone:');
+    console.log('  -->  http://' + primary.address + ':' + port);
     console.log('');
     console.log('  Storage path: ' + path.join(__dirname, 'data', 'darts-data.json'));
     console.log('  Press Ctrl+C to stop');
@@ -370,4 +444,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { createServer, getLanAddresses };
+module.exports = { createServer, getLanAddresses, isPrivateIpv4, isIpInSubnet, isClientAllowed };

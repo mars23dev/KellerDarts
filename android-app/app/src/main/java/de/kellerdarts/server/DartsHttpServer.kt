@@ -7,6 +7,7 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.Inet4Address
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URLDecoder
@@ -16,12 +17,14 @@ import java.util.concurrent.Executors
 
 /**
  * Lightweight embedded HTTP/1.1 server hosting assets/webapp/ and the /api/ endpoints.
- * Serves static assets and JSON API over plain HTTP on local Wi-Fi.
+ * Binds strictly to a local private IPv4 interface (Wi-Fi/LAN) and rejects clients outside its subnet.
  */
 class DartsHttpServer(
     private val assets: AssetManager,
     private val repository: DataRepository,
-    val port: Int
+    val port: Int,
+    private val bindAddress: Inet4Address,
+    private val subnetPrefixLength: Int
 ) {
     private var serverSocket: ServerSocket? = null
     private var executor: ExecutorService? = null
@@ -33,17 +36,24 @@ class DartsHttpServer(
     @Throws(IOException::class)
     fun start() {
         if (running) return
-        val socket = ServerSocket(port)
+        val socket = ServerSocket(port, 50, bindAddress)
         socket.reuseAddress = true
         serverSocket = socket
         running = true
-        val pool = Executors.newCachedThreadPool()
+        val pool = Executors.newFixedThreadPool(16)
         executor = pool
 
         pool.execute {
             while (running) {
                 try {
                     val client = socket.accept()
+                    if (!NetworkUtils.isClientAllowed(client.inetAddress, bindAddress, subnetPrefixLength)) {
+                        try {
+                            client.close()
+                        } catch (_: Exception) {
+                        }
+                        continue
+                    }
                     pool.execute { handleClient(client) }
                 } catch (_: IOException) {
                     if (running) {
@@ -255,9 +265,6 @@ class DartsHttpServer(
             append("Content-Type: $contentType\r\n")
             append("Content-Length: ${bytes.size}\r\n")
             append("Cache-Control: no-cache, no-store, must-revalidate\r\n")
-            append("Access-Control-Allow-Origin: *\r\n")
-            append("Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS\r\n")
-            append("Access-Control-Allow-Headers: Content-Type\r\n")
             append("Connection: close\r\n\r\n")
         }
         output.write(header.toByteArray(Charsets.US_ASCII))
@@ -268,9 +275,6 @@ class DartsHttpServer(
     private fun sendEmpty(output: OutputStream, code: Int, reason: String) {
         val header = buildString {
             append("HTTP/1.1 $code $reason\r\n")
-            append("Access-Control-Allow-Origin: *\r\n")
-            append("Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS\r\n")
-            append("Access-Control-Allow-Headers: Content-Type\r\n")
             append("Content-Length: 0\r\n")
             append("Connection: close\r\n\r\n")
         }
