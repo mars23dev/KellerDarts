@@ -535,10 +535,70 @@
     container.innerHTML = html;
   }
 
+  function clockStepPreview(targets, idx, adv) {
+    var nextIdx = idx + adv;
+    if (nextIdx >= targets.length) {
+      return 'WIN!';
+    }
+    return targets[nextIdx] === 25 ? 'Bull' : String(targets[nextIdx]);
+  }
+
+  function handleClockInput(mult) {
+    var g = appState.activeGame;
+    if (!g || g.pendingEvent || !Engine.isClockMode(g.mode)) {
+      return;
+    }
+    var target = Engine.getPlayerCurrentTarget(g, g.currentPlayerIndex);
+    if (target === null) {
+      return;
+    }
+    if (target === 25 && mult === 3) {
+      return;
+    }
+    handleDartInput(target, mult);
+  }
+
   function updateKeypadVisuals() {
     var g = appState.activeGame;
     var m = appState.activeMult;
+    var isClock = g && Engine.isClockMode(g.mode);
     var area = byId('keypad-area');
+    var clockArea = byId('clock-keypad-area');
+    var ind = byId('mult-indicator');
+    var noUndo = (!g || !g.undoStack || g.undoStack.length === 0);
+
+    if (isClock) {
+      area.className = 'keypad-area hidden';
+      clockArea.className = 'clock-keypad-area';
+      ind.className = 'mult-indicator hidden';
+
+      var targets = Engine.getClockTargets(g.mode);
+      var curPlayer = g.players[g.currentPlayerIndex];
+      var idx = curPlayer.clockIndex;
+      var curT = Engine.getPlayerCurrentTarget(g, g.currentPlayerIndex);
+      var tripleBtn = byId('btn-clock-triple');
+
+      if (curT === 25) {
+        byId('clock-hit-sub').textContent = 'Outer Bull (25) → WIN!';
+        byId('clock-double-sub').textContent = 'Bullseye (50) → WIN!';
+        byId('clock-triple-sub').textContent = 'Not available';
+        tripleBtn.disabled = true;
+      } else if (curT !== null) {
+        byId('clock-hit-sub').textContent = curT + ' → ' + clockStepPreview(targets, idx, 1);
+        byId('clock-double-sub').textContent = 'D' + curT + ' → ' + clockStepPreview(targets, idx, 2);
+        byId('clock-triple-sub').textContent = 'T' + curT + ' → ' + clockStepPreview(targets, idx, 3);
+        tripleBtn.disabled = false;
+      } else {
+        byId('clock-hit-sub').textContent = '+1';
+        byId('clock-double-sub').textContent = '+2';
+        byId('clock-triple-sub').textContent = '+3';
+        tripleBtn.disabled = true;
+      }
+      byId('btn-clock-undo').disabled = noUndo;
+      return;
+    }
+
+    clockArea.className = 'clock-keypad-area hidden';
     if (m === 2) {
       area.className = 'keypad-area mode-double';
     } else if (m === 3) {
@@ -548,18 +608,13 @@
     }
 
     var prefix = m === 2 ? 'D' : (m === 3 ? 'T' : '');
-    var clockTarget = (g && Engine.isClockMode(g.mode)) ? Engine.getPlayerCurrentTarget(g, g.currentPlayerIndex) : null;
 
     var numBtns = document.querySelectorAll('#keypad-numbers .num-btn');
-    var i, n, cls;
+    var i, n;
     for (i = 0; i < numBtns.length; i++) {
       n = parseInt(numBtns[i].getAttribute('data-num'), 10);
       numBtns[i].textContent = prefix + n;
-      cls = 'pad-btn num-btn';
-      if (clockTarget === n) {
-        cls += ' clock-target';
-      }
-      numBtns[i].className = cls;
+      numBtns[i].className = 'pad-btn num-btn';
     }
 
     var dblBtn = byId('btn-mult-double');
@@ -571,11 +626,10 @@
     var b50 = byId('btn-bull-50');
     b25.disabled = (m === 2 || m === 3);
     b50.disabled = (m === 3);
-    b25.className = 'pad-btn side-btn btn-bull' + (clockTarget === 25 ? ' clock-target' : '');
-    b50.className = 'pad-btn side-btn btn-bullseye' + (clockTarget === 25 ? ' clock-target' : '');
+    b25.className = 'pad-btn side-btn btn-bull';
+    b50.className = 'pad-btn side-btn btn-bullseye';
     b50.textContent = (m === 2) ? 'Bull (50)' : '50';
 
-    var ind = byId('mult-indicator');
     if (m === 2) {
       ind.className = 'mult-indicator mult-double';
       ind.textContent = 'DOUBLE';
@@ -587,7 +641,7 @@
       ind.textContent = 'SINGLE';
     }
 
-    byId('btn-undo').disabled = (!g || !g.undoStack || g.undoStack.length === 0);
+    byId('btn-undo').disabled = noUndo;
   }
 
   function renderGame() {
@@ -1438,6 +1492,21 @@
       handleDartInput(0, 0);
     };
     byId('btn-undo').onclick = handleUndo;
+
+    // Simplified Clock keypad buttons
+    byId('btn-clock-hit').onclick = function () {
+      handleClockInput(1);
+    };
+    byId('btn-clock-double').onclick = function () {
+      handleClockInput(2);
+    };
+    byId('btn-clock-triple').onclick = function () {
+      handleClockInput(3);
+    };
+    byId('btn-clock-miss').onclick = function () {
+      handleDartInput(0, 0);
+    };
+    byId('btn-clock-undo').onclick = handleUndo;
 
     // Players view
     function addFromManage() {
